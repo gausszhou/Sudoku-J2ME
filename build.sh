@@ -1,43 +1,95 @@
-#!/bin/bash
+#!/bin/sh
+# Build Sudoku J2ME into dist/SudokuJ2ME-<version>.{jar,jad,zip}.
+#
+# Requirements:
+#   - a JDK (javac and jar on PATH, or set JAVA_HOME)
+#   - CLDC 1.1 API jar, path in $CLDC_JAR
+#   - MIDP 2.0 API jar, path in $MIDP_JAR
+#   - optional extra API jars (for example JSR-75), colon-separated, in $JSR75_JARS
+#
+# Example:
+#   CLDC_JAR=/path/to/cldc11.jar \
+#   MIDP_JAR=/path/to/midp21.jar \
+#   ./build.sh
+#
+# The script only builds the artifacts; it does not launch an emulator.
 
-ME2=/Library/Java/microemulator-2.0.4
-JDK=/Library/Java/JavaVirtualMachines/1.6.0.jdk/Contents/Home
-JME=/Applications/Java_ME_SDK_3.0.app/Contents/Resources
+set -eu
 
-CLDC_1_1=$JME/lib/cldc_1.1.jar
-MIDP_2_0=$JME/lib/midp_2.0.jar
-IO_CLASSES=$JME/lib/jsr75_1.0.jar
+HERE=$(cd "$(dirname "$0")" && pwd)
+cd "$HERE"
 
-DEVICE=$ME2/devices/microemu-device-large.jar
+if [ -n "${JAVA_HOME:-}" ]; then
+  JAVAC="$JAVA_HOME/bin/javac"
+  JAR="$JAVA_HOME/bin/jar"
+else
+  JAVAC=javac
+  JAR=jar
+fi
+
+for tool in "$JAVAC" "$JAR"; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "error: $tool not found; install a JDK or set JAVA_HOME" >&2
+    exit 1
+  fi
+done
+
+if [ -z "${CLDC_JAR:-}" ] || [ -z "${MIDP_JAR:-}" ]; then
+  echo "error: CLDC_JAR and MIDP_JAR must point to CLDC 1.1 and MIDP 2.0 API jars" >&2
+  echo "example: CLDC_JAR=/path/cldc11.jar MIDP_JAR=/path/midp21.jar ./build.sh" >&2
+  exit 1
+fi
+for api in "$CLDC_JAR" "$MIDP_JAR"; do
+  if [ ! -f "$api" ]; then
+    echo "error: API jar not found: $api" >&2
+    exit 1
+  fi
+done
+
+API_CP=$CLDC_JAR:$MIDP_JAR
+if [ -n "${JSR75_JARS:-}" ]; then
+  API_CP=$API_CP:$JSR75_JARS
+fi
+
+VER=$(sed -n 's/^MIDlet-Version:[[:space:]]*//p' MANIFEST.MF | tr -d '\r' | head -n 1)
+if [ -z "$VER" ]; then
+  echo "error: MIDlet-Version missing from MANIFEST.MF" >&2
+  exit 1
+fi
 APP_NAME=SudokuJ2ME
-
-VER=$(grep MIDlet-Version MANIFEST.MF | cut -d' ' -f 2)
 APP=$APP_NAME-$VER
 
-rm -rf tmpclasses classes dist
-mkdir -p tmpclasses classes dist
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/sudoku-j2me.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
 
-$JDK/bin/javac -target 1.3 -source 1.3 \
-    -bootclasspath $CLDC_1_1:$MIDP_2_0:$IO_CLASSES \
-    -d tmpclasses src/*.java
+mkdir -p "$WORK/classes"
 
-$JME/bin/preverify \
-    -classpath $CLDC_1_1:$MIDP_2_0:$IO_CLASSES \
-    -d classes tmpclasses
-
-$JDK/bin/jar cvmf MANIFEST.MF dist/$APP.jar -C classes . -C res .
-
-cat MANIFEST.MF > dist/$APP.jad
-echo "MIDlet-Jar-URL: $APP.jar
-MIDlet-Jar-Size: $(stat -f %z dist/$APP.jar)" >> dist/$APP.jad
-
-cd dist
-zip -r $APP.zip $APP.jad $APP.jar
-cd ..
- 
-# https://code.google.com/archive/p/microemu/
-if [ -f dist/$APP.jad ]; then
-  $JDK/bin/java -cp $ME2/microemulator.jar:$DEVICE:dist/$APP.jar \
-      org.microemu.app.Main $APP_NAME --propertiesjad dist/$APP.jad \
-      --device org/microemu/device/large/device.xml
+# Compile to Java 8 bytecode (JDK 9+ uses --release; JDK 8 uses -source/-target).
+if "$JAVAC" --help 2>&1 | grep -q -- '--release'; then
+  "$JAVAC" --release 8 -encoding UTF-8 -nowarn -cp "$API_CP" -d "$WORK/classes" src/*.java
+else
+  "$JAVAC" -source 8 -target 8 -encoding UTF-8 -nowarn -cp "$API_CP" -d "$WORK/classes" src/*.java
 fi
+
+# Older CLDC 1.1 devices and emulators expect class file major version <= 48
+# (Java 1.4). The sources avoid Java 5+ features, so lowering the major
+# version from 52 to 48 is safe.
+find "$WORK/classes" -name '*.class' | while IFS= read -r class_file; do
+  printf '\000\060' | dd of="$class_file" bs=1 seek=6 count=2 conv=notrunc 2>/dev/null
+done
+
+cp -R res/. "$WORK/classes/"
+
+"$JAR" cfm "$WORK/$APP.jar" MANIFEST.MF -C "$WORK/classes" .
+
+awk '1' MANIFEST.MF > "$WORK/$APP.jad"
+printf 'MIDlet-Jar-URL: %s\n' "$APP.jar" >> "$WORK/$APP.jad"
+printf 'MIDlet-Jar-Size: %s\n' "$(wc -c < "$WORK/$APP.jar" | tr -d ' ')" >> "$WORK/$APP.jad"
+
+(cd "$WORK" && "$JAR" cfM "$APP.zip" "$APP.jad" "$APP.jar")
+
+mkdir -p dist
+cp "$WORK/$APP.jar" "$WORK/$APP.jad" "$WORK/$APP.zip" dist/
+echo "built dist/$APP.jar"
+echo "built dist/$APP.jad"
+echo "built dist/$APP.zip"
