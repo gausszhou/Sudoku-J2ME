@@ -8,9 +8,8 @@ This fork adds a readable application icon and release v0.1.0.
 
 ## Download v0.1.0
 
-- [JAR](dist/SudokuJ2ME-0.1.0.jar)
-- [JAD](dist/SudokuJ2ME-0.1.0.jad)
-- [ZIP (JAR + JAD)](dist/SudokuJ2ME-0.1.0.zip)
+- [JAR](dist/SudokuJ2ME.jar)
+- [JAD](dist/SudokuJ2ME.jad)
 
 ## Screenshots
 
@@ -31,8 +30,7 @@ MIDP_JAR=/path/to/midp21.jar \
 Optional extra API jars (for example JSR-75) can be passed in `JSR75_JARS` as
 a colon-separated list. The script compiles `src/*.java`, lowers the class
 file version to 48 for older devices/emulators, copies `res/` to the JAR root,
-and writes `dist/SudokuJ2ME-<version>.{jar,jad,zip}`. It does not launch an
-emulator.
+and writes `dist/SudokuJ2ME.{jar,jad}`. It does not launch an emulator.
 
 ## License
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Sudoku J2ME into dist/SudokuJ2ME-<version>.{jar,jad,zip}.
+# Build Sudoku J2ME into dist/SudokuJ2ME.{jar,jad}.
 #
 # Requirements:
 #   - a JDK (javac and jar on PATH, or set JAVA_HOME)
@@ -51,13 +51,7 @@ if [ -n "${JSR75_JARS:-}" ]; then
   API_CP=$API_CP:$JSR75_JARS
 fi
 
-VER=$(sed -n 's/^MIDlet-Version:[[:space:]]*//p' MANIFEST.MF | tr -d '\r' | head -n 1)
-if [ -z "$VER" ]; then
-  echo "error: MIDlet-Version missing from MANIFEST.MF" >&2
-  exit 1
-fi
 APP_NAME=SudokuJ2ME
-APP=$APP_NAME-$VER
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/sudoku-j2me.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
@@ -80,16 +74,13 @@ done
 
 cp -R res/. "$WORK/classes/"
 
-"$JAR" cfm "$WORK/$APP.jar" MANIFEST.MF -C "$WORK/classes" .
+"$JAR" cfm "$WORK/$APP_NAME.jar" MANIFEST.MF -C "$WORK/classes" .
 
-awk '1' MANIFEST.MF > "$WORK/$APP.jad"
-printf 'MIDlet-Jar-URL: %s\n' "$APP.jar" >> "$WORK/$APP.jad"
-printf 'MIDlet-Jar-Size: %s\n' "$(wc -c < "$WORK/$APP.jar" | tr -d ' ')" >> "$WORK/$APP.jad"
-
-(cd "$WORK" && "$JAR" cfM "$APP.zip" "$APP.jad" "$APP.jar")
+awk '1' MANIFEST.MF > "$WORK/$APP_NAME.jad"
+printf 'MIDlet-Jar-URL: %s\n' "$APP_NAME.jar" >> "$WORK/$APP_NAME.jad"
+printf 'MIDlet-Jar-Size: %s\n' "$(wc -c < "$WORK/$APP_NAME.jar" | tr -d ' ')" >> "$WORK/$APP_NAME.jad"
 
 mkdir -p dist
-cp "$WORK/$APP.jar" "$WORK/$APP.jad" "$WORK/$APP.zip" dist/
-echo "built dist/$APP.jar"
-echo "built dist/$APP.jad"
-echo "built dist/$APP.zip"
+cp "$WORK/$APP_NAME.jar" "$WORK/$APP_NAME.jad" dist/
+echo "built dist/$APP_NAME.jar"
+echo "built dist/$APP_NAME.jad"
